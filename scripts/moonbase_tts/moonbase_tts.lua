@@ -66,7 +66,6 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         -- we've received every packet. reassemble and play the audio.
 
         local all_data_bytes = {}
-        local all_data_byte_lists = {} ---@type MB_Bytes[]
         for _, packet in ipairs(incoming_messages[message_id].packets) do
             local packet_bytes = table.pack(string.byte(packet.message_packet_data, 1, -1))
             packet_bytes.n = nil
@@ -75,9 +74,7 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
             end
         end
 
-        -- printTable(all_data_bytes)
 
-        -- local full_data_string = table.concat(all_data_strings, "")
         local sound_id = "tts_message_"..tostring(message_id)
         while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
 
