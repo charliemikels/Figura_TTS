@@ -86,7 +86,7 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         if pcall_success then
             if player:isLoaded() then
                 sounds[sound_id]
-                    :setPos(player:getPos() + vec(0.5, 1, 0.5))
+                    :setPos(player:getPos() + vec(0, 1, 0))
                     :setSubtitle(player:getName().." talks")
                     :play()
             end
