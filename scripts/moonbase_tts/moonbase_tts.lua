@@ -20,8 +20,9 @@ if host:isHost() then file:mkdirs(moonbase_file_root) end
 ---@field id integer
 ---@field packets MB_MessagePacket[]
 ---@field original_text string?
+---@field total_packets_collected integer?   -- used on receiving side
 
-local pings_per_second = 3 --6
+local pings_per_second = 2 --6
 local data_bytes_per_second = 400
 
 -- In bytes. (-2 because storing data as a string adds 2 bytes to encode the string's length)
@@ -30,25 +31,127 @@ local max_packet_data_length = math.floor(data_bytes_per_second / pings_per_seco
 -- (Tick event adds 50ms (1/20th of a second) of possible drift to account for.)
 local target_milliseconds_between_packets = math.ceil(1000 / pings_per_second)
 
+-- Ping receiving logic (and audio reassembly) ------------------------------------------------------------------------
+
+local incoming_messages = {}   ---@type MB_Message[]
+
+---@param message_id integer
+---@param packet_index integer
+---@param total_num_packets integer
+---@param data_string MB_ByteString
+local function load_tts_data(message_id, packet_index, total_num_packets, data_string)
+    print("received ", message_id, packet_index, total_num_packets, data_string)
+    if not incoming_messages[message_id] then
+        incoming_messages[message_id] = {
+            id = message_id,
+            packets = {},
+            total_packets_collected = 0
+        }
+    end
+
+    if not incoming_messages[message_id].packets[packet_index] then
+        -- add packet
+        incoming_messages[message_id].packets[packet_index] = {
+            message_id = message_id,
+            message_packet_index = packet_index,
+            message_packet_count = total_num_packets,
+            message_packet_data = data_string
+        }
+
+        incoming_messages[message_id].total_packets_collected = incoming_messages[message_id].total_packets_collected + 1
+    end
 
 
--- Ping event loop ----------------------------------------------------------------------------------------------------
+    if incoming_messages[message_id].total_packets_collected == total_num_packets then
+        -- we've received every packet. reassemble and play the audio.
 
-local message_queue = {}    ---@type MB_Message[]
-local current_message = nil ---@type MB_Message?
-local current_message_next_packet_index = 1    ---@type integer
+        local all_data_bytes = {}
+        local all_data_byte_lists = {} ---@type MB_Bytes[]
+        for _, packet in ipairs(incoming_messages[message_id].packets) do
+            local packet_bytes = table.pack(string.byte(packet.message_packet_data, 1, -1))
+            packet_bytes.n = nil
+            for _, byte in ipairs(packet_bytes) do
+                table.insert(all_data_bytes, byte)
+            end
+        end
 
+        printTable(all_data_bytes)
+
+        -- local full_data_string = table.concat(all_data_strings, "")
+        local sound_id = "tts_message_"..tostring(message_id)
+        while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
+
+        sounds:newSound(sound_id, all_data_bytes)
+
+        if player:isLoaded() then
+            sounds[sound_id]
+                :setPos(player:getPos() + vec(0.5, 1, 0.5))
+                :setSubtitle(player:getName().." talks")
+                :play()
+        end
+    end
+end
+
+
+-- Ping function ------------------------------------------------------------------------------------------------------
+
+---@param message_id integer
+---@param packet_index integer
+---@param total_num_packets integer
+---@param data_string MB_ByteString
+function pings.load_tts_data(message_id, packet_index, total_num_packets, data_string)
+    load_tts_data(message_id, packet_index, total_num_packets, data_string)
+end
+
+
+-- Ping sending event loop --------------------------------------------------------------------------------------------
+
+local outbound_message_queue = {}               ---@type MB_Message[]
+local current_message = nil                     ---@type MB_Message?
+local current_message_next_packet_index = 1     ---@type integer
+
+local time_since_last_ping = client.getSystemTime()
 local function ping_loop()
     if not current_message then
-        if #message_queue == 0 then return end
-        current_message = table.remove(message_queue, 1)
+        if #outbound_message_queue == 0 then return end
+        current_message = table.remove(outbound_message_queue, 1)
+        current_message_next_packet_index = 1
         print("Pinging new message: ", current_message)
     end
 
-    -- TODO
+    if time_since_last_ping + target_milliseconds_between_packets < client.getSystemTime() then
+        -- it's time to send a new ping
+
+        local packet = current_message.packets[current_message_next_packet_index]
+
+        -- pcall(function() print("ping", packet) end)
+        print("ping", packet)    -- rare VM error when printing binary data
+        pings.load_tts_data(
+            packet.message_id,
+            packet.message_packet_index,
+            packet.message_packet_count,
+            packet.message_packet_data
+        )
+
+        -- Unlike the midi player, we're not buffering anything. We don't need to worry about drift.
+        time_since_last_ping = client.getSystemTime()
+
+
+        current_message_next_packet_index = current_message_next_packet_index + 1
+        if not current_message.packets[current_message_next_packet_index] then -- this was the last ping. Reset and send the text message
+
+            if current_message.original_text then
+                host:sendChatMessage(current_message.original_text)
+            end
+
+            current_message_next_packet_index = 1
+            current_message = nil
+        end
+    end
 
 end
 
+-- TODO: Dropped Ping Detection?
 
 
 
@@ -105,7 +208,7 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
         table.insert(new_message.packets, packet)
     end
 
-    table.insert(message_queue, new_message)
+    table.insert(outbound_message_queue, new_message)
 
     printTable(new_message)
 end
