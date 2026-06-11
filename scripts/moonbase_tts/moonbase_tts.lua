@@ -40,7 +40,7 @@ local incoming_messages = {}   ---@type MB_Message[]
 ---@param total_num_packets integer
 ---@param data_string MB_ByteString
 local function load_tts_data(message_id, packet_index, total_num_packets, data_string)
-    print("received ", message_id, packet_index, total_num_packets, data_string)
+    -- print("received ", message_id, packet_index, total_num_packets, data_string)
     if not incoming_messages[message_id] then
         incoming_messages[message_id] = {
             id = message_id,
@@ -75,7 +75,7 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
             end
         end
 
-        printTable(all_data_bytes)
+        -- printTable(all_data_bytes)
 
         -- local full_data_string = table.concat(all_data_strings, "")
         local sound_id = "tts_message_"..tostring(message_id)
@@ -123,7 +123,7 @@ local function ping_loop()
         if #outbound_message_queue == 0 then return end
         current_message = table.remove(outbound_message_queue, 1)
         current_message_next_packet_index = 1
-        print("Pinging new message: ", current_message)
+        -- print("Pinging new message: ", current_message)
     end
 
     if time_since_last_ping + target_milliseconds_between_packets < client.getSystemTime() then
@@ -132,7 +132,7 @@ local function ping_loop()
         local packet = current_message.packets[current_message_next_packet_index]
 
         -- pcall(function() print("ping", packet) end)
-        print("ping", packet)    -- rare VM error when printing binary data
+        -- print("ping", packet)    -- rare VM error when printing binary data??
         pings.load_tts_data(
             packet.message_id,
             packet.message_packet_index,
@@ -216,8 +216,6 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
     end
 
     table.insert(outbound_message_queue, new_message)
-
-    printTable(new_message)
 end
 
 
@@ -255,13 +253,13 @@ local tts_toggle_action = action_wheel:newAction()
     :setToggleTitle("Disable TTS")
     :setItem("minecraft:sculk_shrieker")
     :onToggle(function()
-        print("Starting TTS listeners")
+        -- print("Starting TTS listeners")
         events.CHAT_SEND_MESSAGE:register(forward_chat_message_to_file)
         events.TICK:register(look_for_audio_files)
         events.TICK:register(ping_loop)
     end)
-    :onUntoggle(function (state, self)
-        print("Stopping TTS")
+    :onUntoggle(function()
+        -- print("Stopping TTS")
         events.CHAT_SEND_MESSAGE:remove(forward_chat_message_to_file)
         events.TICK:remove(look_for_audio_files)
         events.TICK:remove(ping_loop)
