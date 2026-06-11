@@ -237,6 +237,8 @@ end
 ---@return string?
 local function forward_chat_message_to_file(message)
     if host:isHost() then
+        if message:sub(1, 1) == "/" then return message end             -- Ignore if this looks like a command
+
         file:writeString(moonbase_text_output_path, message, "ascii")   -- Setting it to Ascii purges unicode characters
         last_sent_chat_text = message
         print("Holding message:", last_sent_chat_text)
