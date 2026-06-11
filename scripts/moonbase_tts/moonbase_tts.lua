@@ -81,14 +81,21 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         local sound_id = "tts_message_"..tostring(message_id)
         while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
 
-        sounds:newSound(sound_id, all_data_bytes)
+        local pcall_success, pcall_return = pcall(sounds.newSound, sounds, sound_id, all_data_bytes)
 
-        if player:isLoaded() then
-            sounds[sound_id]
-                :setPos(player:getPos() + vec(0.5, 1, 0.5))
-                :setSubtitle(player:getName().." talks")
-                :play()
+        if pcall_success then
+            if player:isLoaded() then
+                sounds[sound_id]
+                    :setPos(player:getPos() + vec(0.5, 1, 0.5))
+                    :setSubtitle(player:getName().." talks")
+                    :play()
+            end
+        else
+            if host:isHost() then
+                print("pcall(sounds.newSound …) failed \n"..pcall_return)
+            end
         end
+
     end
 end
 
