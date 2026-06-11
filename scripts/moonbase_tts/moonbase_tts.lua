@@ -140,6 +140,10 @@ local function ping_loop()
             packet.message_packet_data
         )
 
+        if host:isHost() then
+            host:actionbar("MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
+        end
+
         -- Unlike the midi player, we're not buffering anything. We don't need to worry about drift.
         time_since_last_ping = client.getSystemTime()
 
