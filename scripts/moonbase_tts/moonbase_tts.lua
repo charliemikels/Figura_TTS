@@ -33,7 +33,66 @@ local max_packet_data_length = math.floor(data_bytes_per_second / pings_per_seco
 local target_milliseconds_between_packets = math.ceil(1000 / pings_per_second)
 
 
--- Ping receiving logic (and audio reassembly) ------------------------------------------------------------------------
+-- Audio Build loop --------------------------------------------------------------------------------------------------
+
+---@param message MB_Message
+local function build_and_play_complete_message(message)
+    if not player:isLoaded() then
+        -- Host entity isn't even loaded. Let's scrap this message.
+        message.already_played = true
+        return
+    end
+
+
+    local sound_id = "tts_message_"..tostring(message.id)
+    while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
+
+    local all_data_bytes = {}
+    local packet_index = 1
+    local function message_builder_loop()
+
+        if packet_index > #message.packets then -- we processed the last packet last tick. Let's shut send the sound and clean up the loop.
+            local pcall_success, pcall_return = pcall(sounds.newSound, sounds, sound_id, all_data_bytes)
+
+            if pcall_success then
+                if player:isLoaded() then
+                    sounds[sound_id]
+                        :setPos(player:getPos() + vec(0, 1, 0))
+                        :setSubtitle(player:getName().." talks")
+                        :play()
+                    host:writeToLog("playing "..sound_id)
+                end
+            else
+                if host:isHost() then
+                    print("pcall(sounds.newSound …) failed \n"..pcall_return)
+                end
+            end
+
+            events.TICK:remove(message_builder_loop)
+            return
+        end
+
+
+        -- get next packet's data
+
+        local packet_bytes = table.pack(string.byte(message.packets[packet_index].message_packet_data, 1, -1))
+        packet_bytes.n = nil
+        for _, byte in ipairs(packet_bytes) do
+            table.insert(all_data_bytes, byte)
+        end
+
+        packet_index = packet_index +1
+    end
+
+    events.TICK:register(message_builder_loop)
+
+    -- message.already_played is used by the ping receiver to know if it needs to send the message to build_and_play_complete_message
+    -- It is already here, so even though it hasn't literally played yet, set it to true so that it doesn't double-queue it.
+    message.already_played = true
+end
+
+
+-- Ping receiving logic -----------------------------------------------------------------------------------------------
 
 local incoming_messages = {}   ---@type MB_Message[]
 
@@ -67,37 +126,8 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         if incoming_messages[message_id].total_packets_collected == total_num_packets and not incoming_messages[message_id].already_played then
 
             -- we've received every packet. reassemble and play the audio.
+            build_and_play_complete_message(incoming_messages[message_id])
 
-            local all_data_bytes = {}
-            for _, packet in ipairs(incoming_messages[message_id].packets) do
-                local packet_bytes = table.pack(string.byte(packet.message_packet_data, 1, -1))
-                packet_bytes.n = nil
-                for _, byte in ipairs(packet_bytes) do
-                    table.insert(all_data_bytes, byte)
-                end
-            end
-
-
-            local sound_id = "tts_message_"..tostring(message_id)
-            while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
-
-            local pcall_success, pcall_return = pcall(sounds.newSound, sounds, sound_id, all_data_bytes)
-
-            if pcall_success then
-                if player:isLoaded() then
-                    sounds[sound_id]
-                        :setPos(player:getPos() + vec(0, 1, 0))
-                        :setSubtitle(player:getName().." talks")
-                        :play()
-                    host:writeToLog("playing "..sound_id)
-                end
-            else
-                if host:isHost() then
-                    print("pcall(sounds.newSound …) failed \n"..pcall_return)
-                end
-            end
-
-            incoming_messages[message_id].already_played = true
         end
     end
 end
