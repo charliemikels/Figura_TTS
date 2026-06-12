@@ -2,7 +2,7 @@
     "authors":["Tanner Limes"],
     "name": "Moon Base Alpha TTS",
     "description": "AEIOU",
-    "version": "0.0.1",
+    "version": "1.0.0",
     "color": "#78ff92",
     "autoload": ["scripts/Action Wheel"]
 }
