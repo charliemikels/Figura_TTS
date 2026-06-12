@@ -123,6 +123,8 @@ local previous_message = nil                    ---@type MB_Message?
 local current_message = nil                     ---@type MB_Message?
 local current_message_next_packet_index = 1     ---@type integer
 
+local time_since_last_ping = client.getSystemTime()
+
 local backtrack_amount = 3
 local time_of_last_backtrack = 0
 ---@type Event.OnPlaySound.func
@@ -172,7 +174,6 @@ local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch
 end
 
 
-local time_since_last_ping = client.getSystemTime()
 local function ping_loop()
     if time_since_last_ping + target_milliseconds_between_packets < client.getSystemTime() then
         -- it's time to send a new ping
