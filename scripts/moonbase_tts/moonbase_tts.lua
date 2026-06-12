@@ -89,7 +89,7 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
                         :setPos(player:getPos() + vec(0, 1, 0))
                         :setSubtitle(player:getName().." talks")
                         :play()
-                    print("playing "..sound_id)
+                    host:writeToLog("playing "..sound_id)
                 end
             else
                 if host:isHost() then
@@ -134,20 +134,21 @@ local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch
 
         if time_of_last_backtrack + (target_milliseconds_between_packets / 2) > client:getSystemTime() then
             -- it's way too soon since the last back track. No way. ignore this one.
-            print("Ignoring backtrack signal. last one was only "..(client:getSystemTime() - time_of_last_backtrack).."ms ago.")
+            host:writeToLog("Ignoring backtrack signal. last one was only "..(client:getSystemTime() - time_of_last_backtrack).."ms ago.")
             return
         end
         time_of_last_backtrack = client:getSystemTime()
 
-        print("backtracking from "..current_message_next_packet_index.." to "..(current_message_next_packet_index - backtrack_amount))
+        host:writeToLog("backtracking from "..current_message_next_packet_index.." to "..(current_message_next_packet_index - backtrack_amount))
+
         -- backtrack the current message
         current_message_next_packet_index = current_message_next_packet_index - backtrack_amount
 
 
         if current_message_next_packet_index < 1 then
             -- we backtracked too far. Can we look to a previous message?
-            print("  index too low: "..current_message_next_packet_index)
-            print("  ", previous_message)
+            host:writeToLog("  index too low: "..current_message_next_packet_index)
+            -- print("  ", previous_message)
 
             if previous_message then
                 table.insert(outbound_message_queue, 1, current_message)
@@ -156,15 +157,17 @@ local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch
 
                 local remaining_backtrack = current_message_next_packet_index * -1
                 current_message_next_packet_index = #current_message.packets - remaining_backtrack
-                print("  wrapping to "..current_message_next_packet_index.." (out of "..#current_message.packets..")")
+                host:writeToLog("  wrapping to "..current_message_next_packet_index.." (out of "..#current_message.packets..")")
             end
 
             -- regardless, let's make sure we stay in range
             if current_message_next_packet_index < 1 then
-                print(" clamping to 1")
+                host:writeToLog(" clamping to 1")
                 current_message_next_packet_index = 1
             end
         end
+
+        host:actionbar("Backtracking to index "..current_message_next_packet_index.."/" ..#current_message.packets .. "of message "..current_message.id)
     end
 end
 
@@ -194,6 +197,9 @@ local function ping_loop()
 
         -- pcall(function() print("ping", packet) end)
         -- print("ping", packet)    -- rare VM error when printing binary data??
+
+        host:writeToLog("Pinging MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
+
         pings.load_tts_data(
             packet.message_id,
             packet.message_packet_index,
@@ -202,7 +208,6 @@ local function ping_loop()
         )
 
         if host:isHost() then
-            print("MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
             host:actionbar("MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
         end
 
@@ -323,18 +328,19 @@ local tts_toggle_action = action_wheel:newAction()
     :setToggleTitle("Disable TTS\nRight Click to clear queue")
     :setItem("minecraft:sculk_shrieker")
     :onToggle(function()
-        -- print("Starting TTS listeners")
+        host:writeToLog("Starting TTS listeners")
         events.CHAT_SEND_MESSAGE:register(forward_chat_message_to_file)
         events.TICK:register(look_for_audio_files)
     end)
     :onUntoggle(function()
-        -- print("Stopping TTS")
+        host:writeToLog("Stopping TTS listeners")
 
         events.CHAT_SEND_MESSAGE:remove(forward_chat_message_to_file)
         events.TICK:remove(look_for_audio_files)
     end)
     :onRightClick(function()
         -- clear the packet queue
+        host:writeToLog("Clearing TTS outbound queue")
         outbound_message_queue = {}
         current_message = nil
         current_message_next_packet_index = 1
