@@ -110,6 +110,8 @@ end
 
 -- Ping sending event loop --------------------------------------------------------------------------------------------
 
+local ping_loop_is_running = false
+
 local outbound_message_queue = {}               ---@type MB_Message[]
 local current_message = nil                     ---@type MB_Message?
 local current_message_next_packet_index = 1     ---@type integer
@@ -117,7 +119,13 @@ local current_message_next_packet_index = 1     ---@type integer
 local time_since_last_ping = client.getSystemTime()
 local function ping_loop()
     if not current_message then
-        if #outbound_message_queue == 0 then return end
+        if #outbound_message_queue == 0 then
+            -- all messages sent. nothing more to do.
+            ping_loop_is_running = false
+            if host:isHost() then host:actionbar("Last TTS message sent") end
+            events.TICK:remove(ping_loop)
+            return
+        end
         current_message = table.remove(outbound_message_queue, 1)
         current_message_next_packet_index = 1
         -- print("Pinging new message: ", current_message)
@@ -217,6 +225,7 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
     end
 
     table.insert(outbound_message_queue, new_message)
+    if not ping_loop_is_running then events.TICK:register(ping_loop) end
 end
 
 
@@ -257,14 +266,14 @@ local tts_toggle_action = action_wheel:newAction()
         -- print("Starting TTS listeners")
         events.CHAT_SEND_MESSAGE:register(forward_chat_message_to_file)
         events.TICK:register(look_for_audio_files)
-        events.TICK:register(ping_loop)
+        -- events.TICK:register(ping_loop)
     end)
     :onUntoggle(function()
         -- print("Stopping TTS")
 
         events.CHAT_SEND_MESSAGE:remove(forward_chat_message_to_file)
         events.TICK:remove(look_for_audio_files)
-        events.TICK:remove(ping_loop)
+        -- events.TICK:remove(ping_loop)
     end)
     :onRightClick(function()
         -- clear the packet queue
