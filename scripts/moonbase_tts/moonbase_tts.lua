@@ -61,6 +61,7 @@ local function build_and_play_complete_message(message)
                         :setSubtitle(player:getName().." talks")
                         :play()
                     host:writeToLog("playing "..sound_id)
+                    if host:isHost() then host:actionbar("playing "..sound_id) end
                 end
             else
                 if host:isHost() then
@@ -75,6 +76,7 @@ local function build_and_play_complete_message(message)
 
         -- get next packet's data
 
+        if host:isHost() then host:actionbar("Building sound "..message.id.." ("..packet_index.."/"..#message.packets..")") end
         local packet_bytes = table.pack(string.byte(message.packets[packet_index].message_packet_data, 1, -1))
         packet_bytes.n = nil
         for _, byte in ipairs(packet_bytes) do
