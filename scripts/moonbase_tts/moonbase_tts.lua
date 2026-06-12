@@ -349,10 +349,4 @@ local tts_toggle_action = action_wheel:newAction()
 
 
 
-
-
--- debug: auto start TTS
-tts_toggle_action:setToggled(true)
-tts_toggle_action.toggle()
-
 return tts_toggle_action
