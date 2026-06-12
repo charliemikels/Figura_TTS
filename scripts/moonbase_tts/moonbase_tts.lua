@@ -124,13 +124,20 @@ local current_message = nil                     ---@type MB_Message?
 local current_message_next_packet_index = 1     ---@type integer
 
 local backtrack_amount = 3
-
+local time_of_last_backtrack = 0
 ---@type Event.OnPlaySound.func
 local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch, loop, category, path)
     if sound_id == "minecraft:ui.toast.in" then
         -- ok, that was probably a dropped ping.
 
         time_since_last_ping = client:getSystemTime()   -- reset time in case we are too far ahead.
+
+        if time_of_last_backtrack + (target_milliseconds_between_packets / 2) > client:getSystemTime() then
+            -- it's way too soon since the last back track. No way. ignore this one.
+            print("Ignoring backtrack signal. last one was only "..(client:getSystemTime() - time_of_last_backtrack).."ms ago.")
+            return
+        end
+        time_of_last_backtrack = client:getSystemTime()
 
         print("backtracking from "..current_message_next_packet_index.." to "..(current_message_next_packet_index - backtrack_amount))
         -- backtrack the current message
