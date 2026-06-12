@@ -212,11 +212,18 @@ local function ping_loop()
 
         if not current_message then
             if #outbound_message_queue == 0 then
-                -- all messages sent. nothing more to do.
-                ping_loop_is_running = false
-                if host:isHost() then host:actionbar("Last TTS message sent") end
-                events.TICK:remove(ping_loop)
-                events.ON_PLAY_SOUND:remove(dropped_ping_detector_and_backtracker)
+                -- all messages sent.
+
+                -- Let's do a short delay before cleaning up, just in case the "dropped ping" detection fires late
+                if time_since_last_ping + (6*target_milliseconds_between_packets) < client.getSystemTime() then
+                    -- it's been long enough, let's clean up
+
+                    ping_loop_is_running = false
+                    if host:isHost() then host:actionbar("All TTS messages sent.") end
+                    events.TICK:remove(ping_loop)
+                    events.ON_PLAY_SOUND:remove(dropped_ping_detector_and_backtracker)
+                    return
+                end
                 return
             end
 
