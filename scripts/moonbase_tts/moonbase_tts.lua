@@ -128,7 +128,7 @@ local time_since_last_ping = client.getSystemTime()
 local backtrack_amount = 3
 local time_of_last_backtrack = 0
 ---@type Event.OnPlaySound.func
-local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch, loop, category, path)
+local function dropped_ping_detector_and_backtracker(sound_id, pos, volume, pitch, loop, category, path)
     if sound_id == "minecraft:ui.toast.in" then
         -- ok, that was probably a dropped ping.
 
@@ -184,7 +184,7 @@ local function ping_loop()
                 ping_loop_is_running = false
                 if host:isHost() then host:actionbar("Last TTS message sent") end
                 events.TICK:remove(ping_loop)
-                events.ON_PLAY_SOUND:remove(droped_ping_detector_and_backtracker)
+                events.ON_PLAY_SOUND:remove(dropped_ping_detector_and_backtracker)
                 return
             end
 
@@ -290,7 +290,7 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
     table.insert(outbound_message_queue, new_message)
     if not ping_loop_is_running then
         events.TICK:register(ping_loop)
-        events.ON_PLAY_SOUND:register(droped_ping_detector_and_backtracker)
+        events.ON_PLAY_SOUND:register(dropped_ping_detector_and_backtracker)
     end
 end
 
