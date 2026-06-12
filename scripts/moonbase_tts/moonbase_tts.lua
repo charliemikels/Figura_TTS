@@ -167,7 +167,7 @@ local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch
             end
         end
 
-        host:actionbar("Backtracking to index "..current_message_next_packet_index.."/" ..#current_message.packets .. "of message "..current_message.id)
+        host:actionbar("Backtracking → ".. current_message.id .." ("..current_message_next_packet_index.."/"..#current_message.packets..")")
     end
 end
 
