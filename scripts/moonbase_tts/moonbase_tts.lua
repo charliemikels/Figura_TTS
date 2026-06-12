@@ -262,13 +262,15 @@ local tts_toggle_action = action_wheel:newAction()
     :onUntoggle(function()
         -- print("Stopping TTS")
 
-        outbound_message_queue = {}
-        current_message = nil
-        current_message_next_packet_index = 1
-
         events.CHAT_SEND_MESSAGE:remove(forward_chat_message_to_file)
         events.TICK:remove(look_for_audio_files)
         events.TICK:remove(ping_loop)
+    end)
+    :onRightClick(function()
+        -- clear the packet queue
+        outbound_message_queue = {}
+        current_message = nil
+        current_message_next_packet_index = 1
     end)
 
 
