@@ -21,15 +21,17 @@ if host:isHost() then file:mkdirs(moonbase_file_root) end
 ---@field packets MB_MessagePacket[]
 ---@field original_text string?
 ---@field total_packets_collected integer?   -- used on receiving side
+---@field already_played boolean
 
 local pings_per_second = 2 --6
-local data_bytes_per_second = 400
+local data_bytes_per_second = 700
 
 -- In bytes. (-2 because storing data as a string adds 2 bytes to encode the string's length)
 local max_packet_data_length = math.floor(data_bytes_per_second / pings_per_second) - 2
 -- How long the ping system should try to wait before sending another packet.
 -- (Tick event adds 50ms (1/20th of a second) of possible drift to account for.)
 local target_milliseconds_between_packets = math.ceil(1000 / pings_per_second)
+
 
 -- Ping receiving logic (and audio reassembly) ------------------------------------------------------------------------
 
@@ -45,7 +47,8 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         incoming_messages[message_id] = {
             id = message_id,
             packets = {},
-            total_packets_collected = 0
+            total_packets_collected = 0,
+            already_played = false
         }
     end
 
@@ -59,40 +62,43 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
         }
 
         incoming_messages[message_id].total_packets_collected = incoming_messages[message_id].total_packets_collected + 1
-    end
 
 
-    if incoming_messages[message_id].total_packets_collected == total_num_packets then
-        -- we've received every packet. reassemble and play the audio.
+        if incoming_messages[message_id].total_packets_collected == total_num_packets and not incoming_messages[message_id].already_played then
 
-        local all_data_bytes = {}
-        for _, packet in ipairs(incoming_messages[message_id].packets) do
-            local packet_bytes = table.pack(string.byte(packet.message_packet_data, 1, -1))
-            packet_bytes.n = nil
-            for _, byte in ipairs(packet_bytes) do
-                table.insert(all_data_bytes, byte)
+            -- we've received every packet. reassemble and play the audio.
+
+            local all_data_bytes = {}
+            for _, packet in ipairs(incoming_messages[message_id].packets) do
+                local packet_bytes = table.pack(string.byte(packet.message_packet_data, 1, -1))
+                packet_bytes.n = nil
+                for _, byte in ipairs(packet_bytes) do
+                    table.insert(all_data_bytes, byte)
+                end
             end
+
+
+            local sound_id = "tts_message_"..tostring(message_id)
+            while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
+
+            local pcall_success, pcall_return = pcall(sounds.newSound, sounds, sound_id, all_data_bytes)
+
+            if pcall_success then
+                if player:isLoaded() then
+                    sounds[sound_id]
+                        :setPos(player:getPos() + vec(0, 1, 0))
+                        :setSubtitle(player:getName().." talks")
+                        :play()
+                    print("playing "..sound_id)
+                end
+            else
+                if host:isHost() then
+                    print("pcall(sounds.newSound …) failed \n"..pcall_return)
+                end
+            end
+
+            incoming_messages[message_id].already_played = true
         end
-
-
-        local sound_id = "tts_message_"..tostring(message_id)
-        while sounds:isPresent(sound_id) do sound_id = sound_id .. "+" end  -- on the rare chance that we reuse a sound ID, this should catch it.
-
-        local pcall_success, pcall_return = pcall(sounds.newSound, sounds, sound_id, all_data_bytes)
-
-        if pcall_success then
-            if player:isLoaded() then
-                sounds[sound_id]
-                    :setPos(player:getPos() + vec(0, 1, 0))
-                    :setSubtitle(player:getName().." talks")
-                    :play()
-            end
-        else
-            if host:isHost() then
-                print("pcall(sounds.newSound …) failed \n"..pcall_return)
-            end
-        end
-
     end
 end
 
@@ -113,26 +119,69 @@ end
 local ping_loop_is_running = false
 
 local outbound_message_queue = {}               ---@type MB_Message[]
+local previous_message = nil                    ---@type MB_Message?
 local current_message = nil                     ---@type MB_Message?
 local current_message_next_packet_index = 1     ---@type integer
 
+local backtrack_amount = 3
+
+---@type Event.OnPlaySound.func
+local function droped_ping_detector_and_backtracker(sound_id, pos, volume, pitch, loop, category, path)
+    if sound_id == "minecraft:ui.toast.in" then
+        -- ok, that was probably a dropped ping.
+
+        time_since_last_ping = client:getSystemTime()   -- reset time in case we are too far ahead.
+
+        print("backtracking from "..current_message_next_packet_index.." to "..(current_message_next_packet_index - backtrack_amount))
+        -- backtrack the current message
+        current_message_next_packet_index = current_message_next_packet_index - backtrack_amount
+
+
+        if current_message_next_packet_index < 1 then
+            -- we backtracked too far. Can we look to a previous message?
+            print("  index too low: "..current_message_next_packet_index)
+            print("  ", previous_message)
+
+            if previous_message then
+                table.insert(outbound_message_queue, 1, current_message)
+                current_message = previous_message
+                previous_message = nil
+
+                local remaining_backtrack = current_message_next_packet_index * -1
+                current_message_next_packet_index = #current_message.packets - remaining_backtrack
+                print("  wrapping to "..current_message_next_packet_index.." (out of "..#current_message.packets..")")
+            end
+
+            -- regardless, let's make sure we stay in range
+            if current_message_next_packet_index < 1 then
+                print(" clamping to 1")
+                current_message_next_packet_index = 1
+            end
+        end
+    end
+end
+
+
 local time_since_last_ping = client.getSystemTime()
 local function ping_loop()
-    if not current_message then
-        if #outbound_message_queue == 0 then
-            -- all messages sent. nothing more to do.
-            ping_loop_is_running = false
-            if host:isHost() then host:actionbar("Last TTS message sent") end
-            events.TICK:remove(ping_loop)
-            return
-        end
-        current_message = table.remove(outbound_message_queue, 1)
-        current_message_next_packet_index = 1
-        -- print("Pinging new message: ", current_message)
-    end
-
     if time_since_last_ping + target_milliseconds_between_packets < client.getSystemTime() then
         -- it's time to send a new ping
+
+        if not current_message then
+            if #outbound_message_queue == 0 then
+                -- all messages sent. nothing more to do.
+                ping_loop_is_running = false
+                if host:isHost() then host:actionbar("Last TTS message sent") end
+                events.TICK:remove(ping_loop)
+                events.ON_PLAY_SOUND:remove(droped_ping_detector_and_backtracker)
+                return
+            end
+
+            -- do not update previous_message, it was set at the end of the last update in the last iteration, and
+            current_message = table.remove(outbound_message_queue, 1)
+            current_message_next_packet_index = 1
+            -- print("Pinging new message: ", current_message)
+        end
 
         local packet = current_message.packets[current_message_next_packet_index]
 
@@ -146,6 +195,7 @@ local function ping_loop()
         )
 
         if host:isHost() then
+            print("MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
             host:actionbar("MB_TTS Message ".. packet.message_id .." ("..packet.message_packet_index.."/"..packet.message_packet_count..")")
         end
 
@@ -157,19 +207,17 @@ local function ping_loop()
         if not current_message.packets[current_message_next_packet_index] then
             -- this was the last ping. Reset and send the text message
 
-            if current_message.original_text then
+            if current_message.original_text and not current_message.already_played then
+                current_message.already_played = true
                 host:sendChatMessage(current_message.original_text)
             end
 
             current_message_next_packet_index = 1
+            previous_message = current_message
             current_message = nil
         end
     end
-
 end
-
--- TODO: Dropped Ping Detection?
-
 
 
 -- Audio to packets ---------------------------------------------------------------------------------------------------
@@ -212,7 +260,8 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
     local new_message = {   ---@type MB_Message
         id = this_message_id,
         packets = {},
-        original_text = last_sent_chat_text
+        original_text = last_sent_chat_text,
+        already_played = false
     }
     last_sent_chat_text = nil
     for data_index, data_string in ipairs(packet_data_strings) do
@@ -226,7 +275,10 @@ local function import_audio_file_and_dispatch_to_ping_system(path)
     end
 
     table.insert(outbound_message_queue, new_message)
-    if not ping_loop_is_running then events.TICK:register(ping_loop) end
+    if not ping_loop_is_running then
+        events.TICK:register(ping_loop)
+        events.ON_PLAY_SOUND:register(droped_ping_detector_and_backtracker)
+    end
 end
 
 
@@ -267,14 +319,12 @@ local tts_toggle_action = action_wheel:newAction()
         -- print("Starting TTS listeners")
         events.CHAT_SEND_MESSAGE:register(forward_chat_message_to_file)
         events.TICK:register(look_for_audio_files)
-        -- events.TICK:register(ping_loop)
     end)
     :onUntoggle(function()
         -- print("Stopping TTS")
 
         events.CHAT_SEND_MESSAGE:remove(forward_chat_message_to_file)
         events.TICK:remove(look_for_audio_files)
-        -- events.TICK:remove(ping_loop)
     end)
     :onRightClick(function()
         -- clear the packet queue
