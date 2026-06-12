@@ -50,7 +50,7 @@ local function load_tts_data(message_id, packet_index, total_num_packets, data_s
     end
 
     if not incoming_messages[message_id].packets[packet_index] then
-        -- add packet
+        -- add packet (and avoid repeats)
         incoming_messages[message_id].packets[packet_index] = {
             message_id = message_id,
             message_packet_index = packet_index,
@@ -154,7 +154,8 @@ local function ping_loop()
 
 
         current_message_next_packet_index = current_message_next_packet_index + 1
-        if not current_message.packets[current_message_next_packet_index] then -- this was the last ping. Reset and send the text message
+        if not current_message.packets[current_message_next_packet_index] then
+            -- this was the last ping. Reset and send the text message
 
             if current_message.original_text then
                 host:sendChatMessage(current_message.original_text)
@@ -259,8 +260,8 @@ end
 -- Action -------------------------------------------------------------------------------------------------------------
 
 local tts_toggle_action = action_wheel:newAction()
-    :setTitle("Enable TTS")
-    :setToggleTitle("Disable TTS")
+    :setTitle("Enable TTS\nRight Click to clear queue")
+    :setToggleTitle("Disable TTS\nRight Click to clear queue")
     :setItem("minecraft:sculk_shrieker")
     :onToggle(function()
         -- print("Starting TTS listeners")
@@ -280,6 +281,7 @@ local tts_toggle_action = action_wheel:newAction()
         outbound_message_queue = {}
         current_message = nil
         current_message_next_packet_index = 1
+        if host:isHost() then host:actionbar("TTS message queue cleared") end
     end)
 
 
